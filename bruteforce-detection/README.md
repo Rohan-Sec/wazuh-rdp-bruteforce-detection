@@ -1,4 +1,4 @@
-# Project 1: Windows Brute Force Detection using Wazuh SIEM
+## Brute-Force Attack Detection using Wazuh SIEM in a Virtualised Environment
 
 ## Objective
 
