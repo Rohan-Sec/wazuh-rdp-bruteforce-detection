@@ -1,22 +1,37 @@
 ## Brute-Force Attack Detection using Wazuh SIEM in a Virtualised Environment
 
-## Objective
+## Overview
 
-To simulate a brute-force attack against a Windows machine and detect the activity using Wazuh SIEM.
+This project demonstrates the detection of a brute-force attack in a controlled virtualized lab environment using Wazuh SIEM.
+
+A simulated RDP brute-force attack was executed from an attacker machine against a Windows 11 target system. Windows security logs were collected and forwarded to a centralized Wazuh SIEM server for correlation and alert generation.
+
+The objective was to replicate real-world enterprise authentication attack scenarios and validate log-based detection mechanisms.
 
 ---
 
 ## 1. Lab Architecture
 
-- Kali Linux (Attacker) – 192.168.100.20
-- Windows 11 (Victim) – 192.168.100.10
-- Ubuntu + Wazuh (SIEM) – 192.168.100.5
+The lab environment consists of three virtual machines deployed within an isolated internal network (192.168.100.0/24).
+
+- **Kali Linux (Attacker)** – 192.168.100.20  
+- **Windows 11 (Victim)** – 192.168.100.10  
+- **Ubuntu Server + Wazuh Manager (SIEM)** – 192.168.100.5
+
+### Architecture Diagram
+
+![Architecture](screenshots/architecture.png)
+
 
 ---
 
-## 2. Lab Overview
+### Detection Flow
 
-![Lab Overview](screenshots/lab-overview.png)
+1. Brute-force attack executed against RDP (Port 3389).
+2. Windows Security Logs record failed login attempts.
+3. Wazuh Agent forwards logs to Wazuh Manager.
+4. Wazuh correlation engine detects repeated failures.
+5. Alert generated in SIEM dashboard.
 
 ---
 
@@ -38,9 +53,11 @@ To simulate a brute-force attack against a Windows machine and detect the activi
 
 ## 4. Wazuh Agent Status
 
-Windows agent successfully connected to Wazuh Manager.
+The Windows 11 machine was configured with the Wazuh Agent and successfully registered with the Wazuh Manager.
 
 ![Agent Active](screenshots/agent-active.png)
+
+This enabled centralized collection and analysis of Windows Security Event Logs.
 
 ---
 
