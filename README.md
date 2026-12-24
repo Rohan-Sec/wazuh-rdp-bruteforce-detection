@@ -1,123 +1,82 @@
-## Brute-Force Attack Detection using Wazuh SIEM in a Virtualised Environment
+# Detecting an RDP Brute-Force Attack with Wazuh SIEM
 
-## Overview
+> **Status:** Lab decommissioned. The write-up, raw event evidence and screenshots are kept here as the record of the investigation.
 
-This project demonstrates the detection of a brute-force attack in a controlled virtualized lab environment using Wazuh SIEM.
+A home SOC lab in which I simulated password guessing against a Windows 11 host over RDP, then investigated the resulting Windows Security events in Wazuh SIEM, mapped the activity to MITRE ATT&CK and wrote it up as an incident report.
 
-A simulated RDP brute-force attack was executed from an attacker machine against a Windows 11 target system. Windows security logs were collected and forwarded to a centralized Wazuh SIEM server for correlation and alert generation.
+**Skills shown:** SIEM log analysis · Windows Event ID 4625 · logon types and NTLM status codes · MITRE ATT&CK mapping · incident reporting
 
-The objective was to replicate real-world enterprise authentication attack scenarios and validate log-based detection mechanisms.
+📄 **[Read the incident report](incident-report.md)**
 
 ---
 
-## 1. Lab Architecture
+## Lab architecture
 
-The lab environment consists of three virtual machines deployed within an isolated internal network (192.168.100.0/24).
+Three virtual machines on an isolated internal network (192.168.100.0/24):
 
-- **Kali Linux (Attacker)** – 192.168.100.20  
-- **Windows 11 (Victim)** – 192.168.100.10  
-- **Ubuntu Server + Wazuh Manager (SIEM)** – 192.168.100.5
-
-### Architecture Diagram
+| Role | OS | IP |
+|------|----|----|
+| Attacker | Kali Linux | 192.168.100.20 |
+| Victim | Windows 11 (Wazuh agent) | 192.168.100.10 |
+| SIEM | Ubuntu Server + Wazuh manager | 192.168.100.5 |
 
 ![Architecture](screenshots/architecture.png)
 
+The Windows 11 host ran the Wazuh agent, which forwarded the Windows Security event log to the Wazuh manager.
+
+![Agent active](screenshots/agent-active.png)
 
 ---
 
-### Detection Flow
+## Attack simulation
 
-1. Brute-force attack executed against RDP (Port 3389).
-2. Windows Security Logs record failed login attempts.
-3. Wazuh Agent forwards logs to Wazuh Manager.
-4. Wazuh correlation engine detects repeated failures.
-5. Alert generated in SIEM dashboard.
+20 RDP logins with a wrong password were sent from Kali to the Windows host:
 
----
+```bash
+for i in {1..20}; do
+  xfreerdp3 /cert:ignore /v:192.168.100.10 /u:testuser /p:WrongPassword123
+done
+```
 
-## 3. Network Configuration
-
-### Windows IP
-
-![Windows IP](screenshots/windows-ip.png)
-
-### Kali IP
-
-![Kali IP](screenshots/kali-ip.png)
-
-### Ubuntu IP
-
-![Ubuntu IP](screenshots/ubuntu-ip.png)
+![RDP brute-force execution](screenshots/rdp-bruteforce-execution.png)
 
 ---
 
-## 4. Wazuh Agent Status
+## Detection and analysis
 
-The Windows 11 machine was configured with the Wazuh Agent and successfully registered with the Wazuh Manager.
+Each attempt produced a Windows **Event ID 4625** (failed logon), which Wazuh raised as **rule 60122** ("Logon failure – unknown user or bad password", level 5).
 
-![Agent Active](screenshots/agent-active.png)
+![4625 alerts in Wazuh](screenshots/4625-spike-detection.png)
 
-This enabled centralized collection and analysis of Windows Security Event Logs.
+Key fields from the raw event:
+
+| Field | Value | What it tells me |
+|-------|-------|------------------|
+| `ipAddress` | 192.168.100.20 | Single external source (the Kali host) |
+| `workstationName` | kali | Attacker hostname leaked in the auth request |
+| `targetUserName` | testuser | One account targeted repeatedly |
+| `logonType` | **3** (network) | RDP with Network Level Authentication authenticates over the network *before* the session starts, so failures log as type 3, not type 10 |
+| `authenticationPackageName` | NTLM | NTLM authentication via NLA |
+| `status` / `subStatus` | 0xC000006D / **0xC000006A** | The account exists and the password was wrong. A non-existent account would show 0xC0000064 |
+
+![4625 event details](screenshots/4625-event-details.png)
+
+**Assessment:** 20 failures against one existing account from one source in about one second is automated password guessing, not a user mistyping. No successful logon (Event ID 4624) followed from that source.
+
+**MITRE ATT&CK:** [T1110.001 – Brute Force: Password Guessing](https://attack.mitre.org/techniques/T1110/001/). Wazuh's default rule mapped each single failure to T1078/T1531. The brute-force mapping comes from my analysis of the pattern, not from the per-event rule.
 
 ---
 
-## 5. Attack Simulation
+## Limitations and what I'd do next
 
-A brute-force attack was simulated against the Windows RDP service (port 3389).
+- **No correlation alert was captured.** The evidence shows individual failure alerts (rule 60122). I didn't capture a frequency-based alert proving the SIEM flagged the *pattern*. Next time I'd confirm Wazuh's built-in multiple-failure rule fires, or write a custom rule with a `frequency`/`timeframe` threshold keyed on the same source IP, and commit it to this repo.
+- **Single source, single user.** A real attack might be password spraying (one password, many users) or distributed across IPs. I'd test detections for both.
+- **No follow-up checks.** I'd add a query for a 4624 success from the same source after the failures. That pairing is the high-severity signal.
+- **No response tested.** I'd enable an account lockout policy and confirm the lockout event (4740) appears in Wazuh.
 
-### Tool Used
-- xfreerdp (Kali Linux)
-
-### Command Used
-
-for i in {1..20}; do xfreerdp3 /cert:ignore /v:192.168.100.10 /u:testuser /p:WrongPassword123; done
-
-
-### Objective
-
-To generate multiple failed login attempts within a short time window to simulate brute-force behavior.
-
-### Evidence
-
-![RDP Brute Force Execution](screenshots/rdp-bruteforce-execution.png)
 ---
 
-## 6. Detection in Wazuh
+## Files
 
-Wazuh successfully detected multiple failed login attempts from the attacker machine.
-
-### Event Details
-
-- Event ID: 4625 (Failed Logon)
-- Source IP: 192.168.100.20
-- Target User: testuser
-- Logon Type: 10 (Remote Interactive - RDP)
-- Time Window: Multiple failures within seconds
-
-### Log Spike (Table View)
-
-![4625 Spike Detection](screenshots/4625-spike-detection.png)
-
-### Detailed Log Analysis
-
-![4625 Event Details](screenshots/4625-event-details.png)
----
-
-## 7. MITRE ATT&CK Mapping
-
-Technique: T1110 – Brute Force
-
-The attacker attempted repeated authentication attempts against a remote service (RDP) to gain unauthorized access.
-
-## 8. Incident Analysis
-
-The activity observed matches brute-force behavior:
-
-- Repeated authentication failures
-- Same source IP
-- Same target user
-- High frequency within short timeframe
-
-No successful login was observed.
-
-This activity would trigger alerting mechanisms in a real SOC environment.
+- [`incident-report.md`](incident-report.md): SOC-style incident report
+- [`screenshots/`](screenshots/): evidence from the lab
